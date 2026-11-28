@@ -1,7 +1,7 @@
 <!doctype html><html lang=en>
 <meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
-<script>(function(){var t="concrete";try{if(localStorage.getItem("miniamp.theme")==="classic")t="classic"}catch(e){}document.documentElement.setAttribute("data-theme",t)})()</script>
+<script>(function(){document.documentElement.setAttribute("data-theme","concrete")})()</script>
 <title>MiniAmp — Web Radio (Compact)</title>
 <style>
 :root{--bg:#0e1015;--deck:#191c23;--panel:#1a1d26;--panel2:#222634;--txt:#e6eaf6;--muted:#9aa6be;--accent:#6ccff6;--accent2:#9a77ff;--ok:#44d07b;--warn:#ffc857;--err:#ff5f6f;--led:#92ff9a}
@@ -148,6 +148,188 @@ html[data-theme="concrete"] .app .hint,html[data-theme="concrete"] .app.compact 
   html[data-theme="concrete"] .app{width:100%;height:100vh;border-width:0;box-shadow:none;padding:0}
 }
 </style>
+<style id="dark-reskin">:root,html[data-theme="concrete"]{--concrete:#121212;--panel:#1a1a1a;--line:#3a3a3a;--text:#f0f0f0;--muted:#9e9e9e;--cmuted:#9e9e9e;--yellow:#9b5de5;--bw:1px;--bws:1px;--ok:#6bbf6b;--warn:#d4a24c;--err:#e5675b;--btn-surface:#242424}*,*::before,*::after{box-shadow:none!important;-webkit-text-stroke:0!important;text-shadow:none!important}button{--c:var(--btn-surface)!important;color:var(--text);border-color:var(--line)}button:hover{transform:none}input[type=file]::file-selector-button{background:var(--btn-surface);color:var(--text);border-width:1px;border-color:var(--line)}html[data-theme="concrete"] .app .btn,html[data-theme="concrete"] .app.compact .btn{--cb:var(--btn-surface)!important;color:var(--text);border-color:var(--line)}html[data-theme="concrete"] .app .btn.toggle.on,html[data-theme="concrete"] .app.compact .btn.toggle.on{--cb:var(--yellow)!important;color:var(--ink)}#tabs button{border-width:1px}#thumbs canvas{border-width:1px}.viewer-row{border-top-width:1px}html[data-theme="concrete"] .app #playlist li,html[data-theme="concrete"] .app.compact #playlist li{border-bottom:1px solid #333}</style>
+<script>
+/* Per-visit color engine (silent): every page load advances one step and re-tints
+   the default dark theme in place — surfaces, lines, text and the accent —
+   keeping the theme's lightness values and re-checking WCAG contrast.
+   Fixed order, no default-look step:
+   yellow -> green -> cyan -> blue -> magenta -> red -> repeat.
+   No controls, nothing exposed. */
+(function () {
+    "use strict";
+    var CFG = {"page": "--concrete", "bg": ["--concrete", "--panel", "--btn-surface"], "text": ["--text", "--cmuted"], "border": ["--line"], "accent": [["--yellow", 3]], "inkFill": true, "glow": false, "stockPage": "#121212"};
+    var RESKIN = ":root,html[data-theme=\"concrete\"]{--concrete:#121212;--panel:#1a1a1a;--line:#3a3a3a;--text:#f0f0f0;--muted:#9e9e9e;--cmuted:#9e9e9e;--yellow:#9b5de5;--bw:1px;--bws:1px;--ok:#6bbf6b;--warn:#d4a24c;--err:#e5675b;--btn-surface:#242424}*,*::before,*::after{box-shadow:none!important;-webkit-text-stroke:0!important;text-shadow:none!important}button{--c:var(--btn-surface)!important;color:var(--text);border-color:var(--line)}button:hover{transform:none}input[type=file]::file-selector-button{background:var(--btn-surface);color:var(--text);border-width:1px;border-color:var(--line)}html[data-theme=\"concrete\"] .app .btn,html[data-theme=\"concrete\"] .app.compact .btn{--cb:var(--btn-surface)!important;color:var(--text);border-color:var(--line)}html[data-theme=\"concrete\"] .app .btn.toggle.on,html[data-theme=\"concrete\"] .app.compact .btn.toggle.on{--cb:var(--yellow)!important;color:var(--ink)}#tabs button{border-width:1px}#thumbs canvas{border-width:1px}.viewer-row{border-top-width:1px}html[data-theme=\"concrete\"] .app #playlist li,html[data-theme=\"concrete\"] .app.compact #playlist li{border-bottom:1px solid #333}";
+    var store = (function () {
+        try { var ls = window.localStorage; ls.getItem("__probe"); return ls; }
+        catch (err) {
+            var mem = new Map();
+            return { getItem: function (k) { return mem.has(k) ? mem.get(k) : null; }, setItem: function (k, v) { mem.set(k, String(v)); }, removeItem: function (k) { mem.delete(k); } };
+        }
+    })();
+    var COLORS = ["#ffd500", "#22c55e", "#06d6e0", "#2f6bff", "#e61fd0", "#ff2d2d"];
+    var KEY = "themeRandomLast", bootIdx = 0;
+    try {
+        var last = parseInt(store.getItem(KEY), 10);
+        bootIdx = isNaN(last) ? 0 : (last + 1) % COLORS.length;
+        store.setItem(KEY, String(bootIdx));
+    } catch (err) { bootIdx = 0; }
+    var visit = COLORS[bootIdx];
+
+    // ---- Color math (verbatim from the source page) ------------------------
+    function clampNum(v, min, max) { return Math.max(min, Math.min(max, v)); }
+    function hexToHsl(hex) {
+        hex = hex.replace("#", "");
+        if (hex.length === 3) hex = hex.split("").map(function (c) { return c + c; }).join("");
+        var r = parseInt(hex.substr(0, 2), 16) / 255, g = parseInt(hex.substr(2, 2), 16) / 255, b = parseInt(hex.substr(4, 2), 16) / 255;
+        var max = Math.max(r, g, b), min = Math.min(r, g, b), h = 0, s = 0;
+        var l = (max + min) / 2, d = max - min;
+        if (d !== 0) {
+            s = d / (1 - Math.abs(2 * l - 1));
+            if (max === r) h = 60 * (((g - b) / d) % 6);
+            else if (max === g) h = 60 * ((b - r) / d + 2);
+            else h = 60 * ((r - g) / d + 4);
+        }
+        if (h < 0) h += 360;
+        return { h: h, s: s * 100, l: l * 100 };
+    }
+    function hslToHex(h, s, l) {
+        s /= 100; l /= 100;
+        var c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2, r, g, b;
+        if (h < 60) { r = c; g = x; b = 0; }
+        else if (h < 120) { r = x; g = c; b = 0; }
+        else if (h < 180) { r = 0; g = c; b = x; }
+        else if (h < 240) { r = 0; g = x; b = c; }
+        else if (h < 300) { r = x; g = 0; b = c; }
+        else { r = c; g = 0; b = x; }
+        function toHex(v) { var n = Math.max(0, Math.min(255, Math.round((v + m) * 255))); return n.toString(16).padStart(2, "0"); }
+        return "#" + toHex(r) + toHex(g) + toHex(b);
+    }
+    function hexToRgb(hex) {
+        hex = hex.replace("#", "");
+        if (hex.length === 3) hex = hex.split("").map(function (c) { return c + c; }).join("");
+        return { r: parseInt(hex.substr(0, 2), 16), g: parseInt(hex.substr(2, 2), 16), b: parseInt(hex.substr(4, 2), 16) };
+    }
+    function relLuminance(hex) {
+        var c = hexToRgb(hex);
+        var f = function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+    function contrastRatio(a, b) {
+        var l1 = relLuminance(a), l2 = relLuminance(b);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }
+    function invertHex(hex) {
+        var c = hexToRgb(hex);
+        function inv(n) { return clampNum(255 - n, 0, 255).toString(16).padStart(2, "0"); }
+        return "#" + inv(c.r) + inv(c.g) + inv(c.b);
+    }
+    function readableTextColor(baseHex, bgHex, minRatio) {
+        if (contrastRatio(baseHex, bgHex) >= minRatio) return baseHex;
+        var inverted = invertHex(baseHex);
+        if (contrastRatio(inverted, bgHex) >= minRatio) return inverted;
+        return contrastRatio("#ffffff", bgHex) >= contrastRatio("#000000", bgHex) ? "#ffffff" : "#000000";
+    }
+    function visibleVariant(hex, bgHex, targetRatio, maxShift) {
+        if (contrastRatio(hex, bgHex) >= targetRatio) return hex;
+        var hsl = hexToHsl(hex), dir = relLuminance(bgHex) < 0.5 ? 1 : -1;
+        var best = hex, bestRatio = contrastRatio(hex, bgHex);
+        for (var step = 1; step <= (maxShift || 40); step++) {
+            var nl = clampNum(hsl.l + dir * step, 0, 100);
+            var candidate = hslToHex(hsl.h, hsl.s, nl);
+            var ratio = contrastRatio(candidate, bgHex);
+            if (ratio > bestRatio) { bestRatio = ratio; best = candidate; }
+            if (ratio >= targetRatio) return candidate;
+            if (nl <= 0 || nl >= 100) break;
+        }
+        return best;
+    }
+    function parseCssColor(str) {
+        str = (str || "").trim().toLowerCase();
+        var m = str.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+        if (m) {
+            var x = m[1];
+            if (x.length === 3) x = x.split("").map(function (c) { return c + c; }).join("");
+            return "#" + x;
+        }
+        m = str.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/);
+        if (m) return "#" + [1, 2, 3].map(function (i) { return clampNum(Math.round(+m[i]), 0, 255).toString(16).padStart(2, "0"); }).join("");
+        return null;
+    }
+
+    // ---- Apply this visit's tint to the dark theme -------------------------
+    function applyVisit(hex) {
+        var rootEl = document.documentElement, root = rootEl.style;
+        var hsl = hexToHsl(hex), h = hsl.h, s = hsl.s;
+        var cs = getComputedStyle(rootEl);
+        var stock = function (name, fb) { var v = parseCssColor(cs.getPropertyValue(name)); return v || fb || null; };
+        var bgStock = stock(CFG.page, "#121212");
+        var tint = function (hexv, amt) {
+            var c = hexToHsl(hexv);
+            if (c.l <= 1) return hexv;
+            return hslToHex(h, clampNum(Math.max(c.s, amt), 0, 100), Math.min(c.l, 98));
+        };
+        var out = {};
+        var bgAmt = Math.min(s * 0.55, 55);
+        CFG.bg.forEach(function (k) { var v = stock(k); if (v) out[k] = tint(v, bgAmt); });
+        var bg = out[CFG.page] || bgStock;
+        var textAmt = Math.min(s * 0.25, 25);
+        CFG.text.forEach(function (k) {
+            var v = stock(k);
+            if (!v) return;
+            var surface = CFG.textSurface && CFG.textSurface[k] ? (out[CFG.textSurface[k]] || bg) : bg;
+            var need = Math.min(contrastRatio(v, bgStock), 4.5) * 0.98;
+            out[k] = readableTextColor(tint(v, textAmt), surface, need);
+        });
+        var bAmt = Math.min(s * 0.5, 50);
+        CFG.border.forEach(function (k) { var v = stock(k); if (v) out[k] = tint(v, bAmt); });
+        CFG.accent.forEach(function (a) {
+            var name = a[0], ratio = a[1];
+            var v = stock(name, "#9b5de5");
+            if (!v) return;
+            var acc = visibleVariant(hslToHex(h, s, hexToHsl(v).l), bg, ratio, 60);
+            if (CFG.inkFill) { // accent fills carry black ink: keep black readable on them
+                var L = hexToHsl(acc).l;
+                while (L <= 97 && contrastRatio(acc, "#000000") < 4.2) { L++; acc = hslToHex(h, s, L); }
+            }
+            out[name] = acc;
+        });
+        if (CFG.onAccent && out[CFG.onAccent[0]]) {
+            var fill = out[CFG.onAccent[0]];
+            out[CFG.onAccent[1]] = contrastRatio("#ffffff", fill) >= contrastRatio("#000000", fill) ? "#ffffff" : "#000000";
+        }
+        for (var k3 in out) root.setProperty(k3, out[k3]);
+        if (CFG.glow) {
+            var rgb = hexToRgb(out[CFG.accent[0][0]]);
+            root.setProperty("--accent-glow", "rgba(" + rgb.r + ", " + rgb.g + ", " + rgb.b + ", 0.3)");
+        }
+        return out;
+    }
+
+    var out = applyVisit(visit);
+
+    // Keep the mobile browser bar on the page background.
+    try {
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (!meta) { meta = document.createElement("meta"); meta.setAttribute("name", "theme-color"); (document.head || document.documentElement).appendChild(meta); }
+        meta.setAttribute("content", out[CFG.page] || CFG.stockPage);
+    } catch (err) {}
+
+    // Host pages that embed tools (M3U Toolkit) pass this visit's values and
+    // reskin to created iframes, so the shell and every tab share one look per load.
+    if (window.top === window.self) {
+        var parts = [];
+        for (var v2 in out) parts.push(v2 + ":" + out[v2]);
+        window.__tintCss = RESKIN + ":root{" + parts.join(";") + "}";
+        window.__tintDoc = function (html) {
+            var style = '<style data-tint="visit">' + window.__tintCss + '</style>';
+            if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, function (m) { return style + m; });
+            return html;
+        };
+    }
+})();
+</script>
+
 
 <!-- SVG sprite: one consistent icon family for every control -->
 <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false">
@@ -180,8 +362,7 @@ html[data-theme="concrete"] .app .hint,html[data-theme="concrete"] .app.compact 
     <div id=nowTitle class="title ellipsis" title="Now Playing">—</div>
     <span id=statusText class="badge ellipsis">idle</span>
     <span id=featureBadge class="badge ellipsis" title="Audio features">WebAudio: init</span>
-    <button id=themeBtn class="btn small" title="Theme" aria-label="Switch theme"><svg class=icon><use href="#i-palette"/></svg></button>
-  </div>
+    </div>
   <div class=controls>
     <button id=prevBtn class=btn title="Previous (←)"><svg class=icon><use href="#i-prev"/></svg></button>
     <button id=playBtn class="btn ok" title="Play/Pause (Space)"><svg class=icon><use href="#i-play"/></svg></button>
@@ -1058,19 +1239,5 @@ updatePlayIcon();
 })();
 </script>
 <!-- Theme switch: Concrete Signal (default) <-> Classic -->
-<script>
-(function(){
-  var KEY="miniamp.theme",root=document.documentElement,btn=document.getElementById("themeBtn");
-  if(!btn) return;
-  function cur(){return root.getAttribute("data-theme")==="classic"?"classic":"concrete";}
-  function label(){var t=cur()==="concrete"?"Concrete Signal":"Classic";btn.title="Theme: "+t+" (click to switch)";}
-  btn.addEventListener("click",function(){
-    var next=cur()==="concrete"?"classic":"concrete";
-    root.setAttribute("data-theme",next);
-    try{localStorage.setItem(KEY,next);}catch(e){}
-    label();
-  });
-  label();
-})();
-</script>
+
 </html>
